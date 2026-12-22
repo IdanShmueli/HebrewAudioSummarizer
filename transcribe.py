@@ -1246,10 +1246,11 @@ Please create a comprehensive summary in Hebrew using the guidelines and Markdow
         
         # Extended output settings
         self.use_extended_output = use_extended_output
-        self.claude_max_tokens = 128000 if use_extended_output else 8192
+        # Thinking tokens count toward max_tokens, so leave room for them on top of the answer
+        self.claude_max_tokens = 128000 if use_extended_output else 8192 + thinking_budget_tokens
         
         # Claude model parameters
-        self.claude_model = "claude-3-7-sonnet-20250219"  # Use the correct model name
+        self.claude_model = "claude-sonnet-5-6"  # Use the correct model name
         
         # Store processed chunks for reporting
         self.chunk_results = {}
@@ -1260,10 +1261,6 @@ Please create a comprehensive summary in Hebrew using the guidelines and Markdow
             "anthropic-version": "2023-06-01", 
             "content-type": "application/json"
         }
-        
-        # Add beta header for extended output if configured
-        if self.use_extended_output:
-            self.headers["anthropic-beta"] = "output-128k-2025-02-19"
         
         # Store results URL for batch processing
         self.results_url = None
@@ -1438,16 +1435,10 @@ Please create a comprehensive summary in Hebrew using the guidelines and Markdow
                 
                 # Add extended thinking if enabled
                 if self.use_thinking:
-                    request_params["thinking"] = {
-                        "type": "enabled",
-                        "budget_tokens": self.thinking_budget_tokens
-                    }
-                    logging.info(f"Using extended thinking with budget of {self.thinking_budget_tokens} tokens")
+                    request_params["thinking"] = {"type": "adaptive"}
+                    logging.info(f"Using adaptive thinking with room for {self.thinking_budget_tokens} tokens")
                 
-                # Add beta header for extended output if configured
                 headers = self.headers.copy()
-                if self.use_extended_output:
-                    headers["anthropic-beta"] = "output-128k-2025-02-19"
                 
                 # Make API request through client
                 if self.use_thinking or self.use_extended_output:
@@ -1525,11 +1516,9 @@ Please create a comprehensive summary in Hebrew using the guidelines and Markdow
                     if not hasattr(response, 'content') or not response.content:
                         raise ValueError("Response missing content")
                     
-                    content = response.content[0].text if isinstance(response.content, list) else response.content
+                    # The first block can be a thinking block, so collect only the text blocks
+                    content = "".join(block.text for block in response.content if block.type == "text")
                     
-                    if not isinstance(content, str):
-                        raise TypeError(f"Unexpected content type: {type(content)}")
-
                     # Extract text between improved_text tags
                     match = re.search(r'<improved_text>\s*(.*?)(?=</improved_text>|$)', content, re.DOTALL | re.IGNORECASE)
                     if not match:
@@ -1624,12 +1613,7 @@ Please create a comprehensive summary in Hebrew using the guidelines and Markdow
             
             # Add extended thinking if enabled
             if hasattr(self, 'use_thinking') and self.use_thinking:
-                # Ensure thinking budget doesn't exceed what's recommended in docs
-                thinking_budget = min(32000, self.thinking_budget_tokens)
-                request['params']['thinking'] = {
-                    "type": "enabled",
-                    "budget_tokens": thinking_budget
-                }
+                request['params']['thinking'] = {"type": "adaptive"}
             
             requests.append(request)
         
@@ -3434,7 +3418,7 @@ class ApplicationConfig:
     target_language: str = "he"  # Hebrew
     
     # Claude configuration
-    claude_model: str = "claude-3-7-sonnet-20250219"
+    claude_model: str = "claude-sonnet-5-6"
     claude_max_tokens: int = 8192
     
     # Batch API configuration
@@ -3809,7 +3793,7 @@ async def main():
         # Prompt user for customizations
         if api_key:
             # Claude model
-            model_choice = input("Enter Claude model name (leave blank for default 'claude-3-7-sonnet-20250219'): ").strip()
+            model_choice = input("Enter Claude model name (leave blank for default 'claude-sonnet-5-6'): ").strip()
             if model_choice:
                 config.claude_model = model_choice
             

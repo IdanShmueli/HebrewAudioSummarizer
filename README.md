@@ -50,6 +50,7 @@ The system requires the following components. For each component, we specify the
    # Support Libraries
    tqdm==4.67.1
    typing-extensions==4.12.2
+   requests==2.32.3
    
    # Optional Text Enhancement
    anthropic==0.45.2  # Required only for Claude integration
